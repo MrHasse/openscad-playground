@@ -23,14 +23,14 @@ export const PREDEFINED_ORBITS: [string, number, number][] = [
 ];
 
 const BACKGROUND_COLORS = [
- {name: 'Mörkgrå', value: '#303030'},
  {name: 'Mellangrå', value: '#606060'},
- {name: 'Mörkblå', value: '#1E293B'},
- {name: 'Svart', value: '#101010'},
+ {name: 'Ljusgrå', value: '#B0B0B0'},
+ {name: 'CAD-blå', value: '#34495E'},
+ {name: 'Grafit', value: '#303030'},
  {name: 'Vit', value: '#FFFFFF'},
 ];
 
-const DEFAULT_BACKGROUND = '#303030';
+const DEFAULT_BACKGROUND = '#606060';
 const BACKGROUND_STORAGE_KEY = 'openscad-playground-viewer-background';
 
 function spherePoint(theta: number, phi: number): [number, number, number] {
