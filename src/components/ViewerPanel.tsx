@@ -1,4 +1,5 @@
 // Portions of this file are Copyright 2021 Google LLC, and licensed under GPL2+. See COPYING.
+
 import { CSSProperties, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ModelContext } from './contexts.ts';
 import { Toast } from 'primereact/toast';
@@ -33,6 +34,21 @@ const BACKGROUND_COLORS = [
 
 const DEFAULT_BACKGROUND = '#606060';
 const BACKGROUND_STORAGE_KEY = 'openscad-playground-viewer-background';
+const BACKGROUND_EVENT = 'openscad-playground-background-change';
+
+function getSavedBackground(): string {
+ try {
+  const saved = localStorage.getItem(BACKGROUND_STORAGE_KEY);
+
+  if (saved && BACKGROUND_COLORS.some(color => color.value === saved)) {
+   return saved;
+  }
+ } catch (error) {
+  console.warn('Could not read background preference:', error);
+ }
+
+ return DEFAULT_BACKGROUND;
+}
 
 function spherePoint(theta: number, phi: number): [number, number, number] {
  return [
@@ -49,59 +65,92 @@ function euclideanDist(a: [number, number, number], b: [number, number, number])
  return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 
-const radDist = (a: number, b: number) => Math.min(Math.abs(a - b), Math.abs(a - b + 2 * Math.PI), Math.abs(a - b - 2 * Math.PI));
+const radDist = (a: number, b: number) =>
+ Math.min(
+  Math.abs(a - b),
+  Math.abs(a - b + 2 * Math.PI),
+  Math.abs(a - b - 2 * Math.PI)
+ );
 
-function getClosestPredefinedOrbitIndex(theta: number, phi: number): [number, number, number] {
+function getClosestPredefinedOrbitIndex(
+ theta: number,
+ phi: number
+): [number, number, number] {
  const point = spherePoint(theta, phi);
  const points = PREDEFINED_ORBITS.map(([_, t, p]) => spherePoint(t, p));
  const distances = points.map(p => euclideanDist(point, p));
- const radDistances = PREDEFINED_ORBITS.map(([_, ptheta, pphi]) => Math.max(radDist(theta, ptheta), radDist(phi, pphi)));
- const [index, dist] = distances.reduce((acc, d, i) => d < acc[1] ? [i, d] : acc, [0, Infinity]) as [number, number];
+
+ const radDistances = PREDEFINED_ORBITS.map(
+  ([_, ptheta, pphi]) =>
+   Math.max(radDist(theta, ptheta), radDist(phi, pphi))
+ );
+
+ const [index, dist] = distances.reduce(
+  (acc, d, i) => d < acc[1] ? [i, d] : acc,
+  [0, Infinity]
+ ) as [number, number];
+
  return [index, dist, radDistances[index]];
 }
 
-const originalOrbit = (([name, theta, phi]) => `${theta}rad ${phi}rad auto`)(PREDEFINED_ORBITS[0]);
+const originalOrbit = (([name, theta, phi]) =>
+ `${theta}rad ${phi}rad auto`
+)(PREDEFINED_ORBITS[0]);
 
-export default function ViewerPanel({className, style}: {className?: string, style?: CSSProperties}) {
+export default function ViewerPanel({
+ className,
+ style
+}: {
+ className?: string,
+ style?: CSSProperties
+}) {
  const model = useContext(ModelContext);
  if (!model) throw new Error('No model');
 
  const state = model.state;
 
  const [interactionPrompt, setInteractionPrompt] = useState('auto');
+
  const modelViewerRef = useRef<any>();
  const axesViewerRef = useRef<any>();
  const toastRef = useRef<Toast>(null);
 
  const [loadedUri, setLoadedUri] = useState<string | undefined>();
- const [cachedImageHash, setCachedImageHash] = useState<{hash: string, uri: string} | undefined>(undefined);
 
- const [backgroundColor, setBackgroundColor] = useState<string>(() => {
-  try {
-   const saved = localStorage.getItem(BACKGROUND_STORAGE_KEY);
-   if (saved && BACKGROUND_COLORS.some(color => color.value === saved)) {
-    return saved;
+ const [cachedImageHash, setCachedImageHash] = useState<
+  {hash: string, uri: string} | undefined
+ >(undefined);
+
+ const [backgroundColor, setBackgroundColor] = useState(getSavedBackground);
+
+ // Listen for background changes from SettingsMenu.
+ useEffect(() => {
+  const handleBackgroundChange = (event: Event) => {
+   const customEvent = event as CustomEvent<{color: string}>;
+   const color = customEvent.detail?.color;
+
+   if (BACKGROUND_COLORS.some(item => item.value === color)) {
+    setBackgroundColor(color);
    }
-  } catch (error) {
-   console.warn('Could not read background preference:', error);
-  }
-  return DEFAULT_BACKGROUND;
- });
+  };
 
- const changeBackgroundColor = (color: string) => {
-  setBackgroundColor(color);
-  try {
-   localStorage.setItem(BACKGROUND_STORAGE_KEY, color);
-  } catch (error) {
-   console.warn('Could not save background preference:', error);
-  }
- };
+  window.addEventListener(BACKGROUND_EVENT, handleBackgroundChange);
 
- const modelUri = state.output?.displayFileURL ?? state.output?.outFileURL ?? '';
+  return () => {
+   window.removeEventListener(BACKGROUND_EVENT, handleBackgroundChange);
+  };
+ }, []);
+
+ const modelUri =
+  state.output?.displayFileURL ??
+  state.output?.outFileURL ??
+  '';
+
  const loaded = loadedUri === modelUri;
 
  if (state?.preview) {
   let {hash, uri} = cachedImageHash ?? {};
+
   if (state.preview.blurhash && hash !== state.preview.blurhash) {
    hash = state.preview.blurhash;
    uri = blurHashToImage(hash, 100, 100);
@@ -118,44 +167,59 @@ export default function ViewerPanel({className, style}: {className?: string, sty
  const onLoad = useCallback(async (e: any) => {
   setLoadedUri(modelUri);
   console.log('onLoad', e);
+
   if (!modelViewerRef.current) return;
 
   const uri = await modelViewerRef.current.toDataURL('image/png', 0.5);
   const preview = {blurhash: await imageToBlurhash(uri)};
+
   // const preview = {thumbhash: await imageToThumbhash(uri)};
+
   console.log(preview);
 
   model?.mutate(s => s.preview = preview);
+
  }, [model, modelUri, setLoadedUri, modelViewerRef.current]);
 
  useEffect(() => {
   if (!modelViewerRef.current) return;
+
   const element = modelViewerRef.current;
   element.addEventListener('load', onLoad);
+
   return () => element.removeEventListener('load', onLoad);
+
  }, [modelViewerRef.current, onLoad]);
 
  for (const ref of [modelViewerRef, axesViewerRef]) {
   const otherRef = ref === modelViewerRef ? axesViewerRef : modelViewerRef;
+
   useEffect(() => {
    if (!ref.current) return;
 
    function handleCameraChange(e: any) {
     if (!otherRef.current) return;
+
     if (e.detail.source === 'user-interaction') {
      const cameraOrbit = ref.current.getCameraOrbit();
-     cameraOrbit.radius = otherRef.current.getCameraOrbit().radius;
+
+     cameraOrbit.radius =
+      otherRef.current.getCameraOrbit().radius;
+
      otherRef.current.cameraOrbit = cameraOrbit.toString();
     }
    }
 
    const element = ref.current;
    element.addEventListener('camera-change', handleCameraChange);
-   return () => element.removeEventListener('camera-change', handleCameraChange);
+
+   return () =>
+    element.removeEventListener('camera-change', handleCameraChange);
+
   }, [ref.current, otherRef.current]);
  }
 
- // Cycle through predefined views when user clicks on the axes viewer
+ // Cycle through predefined views when user clicks on the axes viewer.
  useEffect(() => {
   let mouseDownSpherePoint: [number, number, number] | undefined;
 
@@ -174,8 +238,12 @@ export default function ViewerPanel({className, style}: {className?: string, sty
    if (e.target === axesViewerRef.current) {
     const euclEps = 0.01;
     const radEps = 0.1;
+
     const spherePoint = getSpherePoint();
-    const clickDist = mouseDownSpherePoint ? euclideanDist(spherePoint, mouseDownSpherePoint) : Infinity;
+
+    const clickDist = mouseDownSpherePoint
+     ? euclideanDist(spherePoint, mouseDownSpherePoint)
+     : Infinity;
 
     if (clickDist > euclEps) {
      return;
@@ -184,15 +252,31 @@ export default function ViewerPanel({className, style}: {className?: string, sty
     const axesOrbit = axesViewerRef.current.getCameraOrbit();
     const modelOrbit = modelViewerRef.current.getCameraOrbit();
 
-    const [currentIndex, dist, radDist] = getClosestPredefinedOrbitIndex(axesOrbit.theta, axesOrbit.phi);
-    const newIndex = dist < euclEps && radDist < radEps ? (currentIndex + 1) % PREDEFINED_ORBITS.length : currentIndex;
+    const [currentIndex, dist, radDist] =
+     getClosestPredefinedOrbitIndex(
+      axesOrbit.theta,
+      axesOrbit.phi
+     );
+
+    const newIndex =
+     dist < euclEps && radDist < radEps
+      ? (currentIndex + 1) % PREDEFINED_ORBITS.length
+      : currentIndex;
 
     const [name, theta, phi] = PREDEFINED_ORBITS[newIndex];
+
     Object.assign(modelOrbit, {theta, phi});
 
-    modelViewerRef.current.cameraOrbit = axesViewerRef.current.cameraOrbit = modelOrbit.toString();
+    modelViewerRef.current.cameraOrbit =
+     axesViewerRef.current.cameraOrbit =
+      modelOrbit.toString();
 
-    toastRef.current?.show({severity: 'info', detail: `${name} view`, life: 1000});
+    toastRef.current?.show({
+     severity: 'info',
+     detail: `${name} view`,
+     life: 1000
+    });
+
     setInteractionPrompt('none');
    }
   }
@@ -219,7 +303,7 @@ export default function ViewerPanel({className, style}: {className?: string, sty
     ...(style ?? {})
    }}
   >
-   <Toast ref={toastRef} position='top-right' />
+   <Toast ref={toastRef} position="top-right" />
 
    <style>
     {`
@@ -296,54 +380,6 @@ export default function ViewerPanel({className, style}: {className?: string, sty
      <span slot="progress-bar"></span>
     </model-viewer>
    )}
-
-   <div
-    style={{
-     position: 'absolute',
-     top: '12px',
-     right: '12px',
-     zIndex: 20,
-     display: 'flex',
-     alignItems: 'center',
-     gap: '8px',
-     padding: '6px 10px',
-     borderRadius: '6px',
-     backgroundColor: 'rgba(255,255,255,0.92)',
-     boxShadow: '0 2px 8px rgba(0,0,0,0.2)',
-    }}
-   >
-    <label
-     htmlFor="viewer-background-color"
-     style={{
-      fontSize: '13px',
-      color: '#222',
-      fontWeight: 500,
-     }}
-    >
-     Bakgrund
-    </label>
-
-    <select
-     id="viewer-background-color"
-     value={backgroundColor}
-     onChange={e => changeBackgroundColor(e.target.value)}
-     style={{
-      fontSize: '13px',
-      padding: '4px 6px',
-      borderRadius: '4px',
-      border: '1px solid #aaa',
-      backgroundColor: '#fff',
-      color: '#222',
-      cursor: 'pointer',
-     }}
-    >
-     {BACKGROUND_COLORS.map(color => (
-      <option key={color.value} value={color.value}>
-       {color.name}
-      </option>
-     ))}
-    </select>
-   </div>
   </div>
  );
 }
