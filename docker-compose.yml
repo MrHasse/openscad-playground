@@ -6,6 +6,6 @@ services:
     container_name: openscad-playground-test
     restart: unless-stopped
     ports:
-      - "8086:80"
+      - "8085:80"
     volumes:
       - /openscad/models:/usr/share/nginx/html/models:ro
