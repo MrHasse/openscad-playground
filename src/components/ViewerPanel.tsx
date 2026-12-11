@@ -28,6 +28,7 @@ const BACKGROUND_COLORS = [
  {name: 'CAD-blå', value: '#34495E'},
  {name: 'Grafit', value: '#303030'},
  {name: 'Vit', value: '#FFFFFF'},
+ {name: 'OpenSCAD-gul', value: '#F5E6A8'},
 ];
 
 const DEFAULT_BACKGROUND = '#606060';
