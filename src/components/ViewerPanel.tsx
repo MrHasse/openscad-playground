@@ -1,257 +1,348 @@
 // Portions of this file are Copyright 2021 Google LLC, and licensed under GPL2+. See COPYING.
-
 import { CSSProperties, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ModelContext } from './contexts.ts';
 import { Toast } from 'primereact/toast';
 import { blurHashToImage, imageToBlurhash, imageToThumbhash, thumbHashToImage } from '../io/image_hashes.ts';
 
 declare global {
-  namespace JSX {
-    interface IntrinsicElements {
-      "model-viewer": any;
-    }
+ namespace JSX {
+  interface IntrinsicElements {
+   "model-viewer": any;
   }
+ }
 }
 
 export const PREDEFINED_ORBITS: [string, number, number][] = [
-  ["Diagonal", Math.PI / 4, Math.PI / 4],
-  ["Front", 0, Math.PI / 2],
-  ["Right", Math.PI / 2, Math.PI / 2],
-  ["Back", Math.PI, Math.PI / 2],
-  ["Left", -Math.PI / 2, Math.PI / 2],
-  ["Top", 0, 0],
-  ["Bottom", 0, Math.PI],
+ ["Diagonal", Math.PI / 4, Math.PI / 4],
+ ["Front", 0, Math.PI / 2],
+ ["Right", Math.PI / 2, Math.PI / 2],
+ ["Back", Math.PI, Math.PI / 2],
+ ["Left", -Math.PI / 2, Math.PI / 2],
+ ["Top", 0, 0],
+ ["Bottom", 0, Math.PI],
 ];
 
+const BACKGROUND_COLORS = [
+ {name: 'Mörkgrå', value: '#303030'},
+ {name: 'Mellangrå', value: '#606060'},
+ {name: 'Mörkblå', value: '#1E293B'},
+ {name: 'Svart', value: '#101010'},
+ {name: 'Vit', value: '#FFFFFF'},
+];
+
+const DEFAULT_BACKGROUND = '#303030';
+const BACKGROUND_STORAGE_KEY = 'openscad-playground-viewer-background';
+
 function spherePoint(theta: number, phi: number): [number, number, number] {
-  return [
-    Math.cos(theta) * Math.sin(phi),
-    Math.sin(theta) * Math.sin(phi),
-    Math.cos(phi),
-  ];
+ return [
+  Math.cos(theta) * Math.sin(phi),
+  Math.sin(theta) * Math.sin(phi),
+  Math.cos(phi),
+ ];
 }
 
 function euclideanDist(a: [number, number, number], b: [number, number, number]): number {
-  const dx = a[0] - b[0];
-  const dy = a[1] - b[1];
-  const dz = a[2] - b[2];
-  return Math.sqrt(dx * dx + dy * dy + dz * dz);
+ const dx = a[0] - b[0];
+ const dy = a[1] - b[1];
+ const dz = a[2] - b[2];
+ return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
+
 const radDist = (a: number, b: number) => Math.min(Math.abs(a - b), Math.abs(a - b + 2 * Math.PI), Math.abs(a - b - 2 * Math.PI));
 
 function getClosestPredefinedOrbitIndex(theta: number, phi: number): [number, number, number] {
-  const point = spherePoint(theta, phi);
-  const points = PREDEFINED_ORBITS.map(([_, t, p]) => spherePoint(t, p));
-  const distances = points.map(p => euclideanDist(point, p));
-  const radDistances = PREDEFINED_ORBITS.map(([_, ptheta, pphi]) => Math.max(radDist(theta, ptheta), radDist(phi, pphi)));
-  const [index, dist] = distances.reduce((acc, d, i) => d < acc[1] ? [i, d] : acc, [0, Infinity]) as [number, number];
-  return [index, dist, radDistances[index]];
+ const point = spherePoint(theta, phi);
+ const points = PREDEFINED_ORBITS.map(([_, t, p]) => spherePoint(t, p));
+ const distances = points.map(p => euclideanDist(point, p));
+ const radDistances = PREDEFINED_ORBITS.map(([_, ptheta, pphi]) => Math.max(radDist(theta, ptheta), radDist(phi, pphi)));
+ const [index, dist] = distances.reduce((acc, d, i) => d < acc[1] ? [i, d] : acc, [0, Infinity]) as [number, number];
+ return [index, dist, radDistances[index]];
 }
 
 const originalOrbit = (([name, theta, phi]) => `${theta}rad ${phi}rad auto`)(PREDEFINED_ORBITS[0]);
 
 export default function ViewerPanel({className, style}: {className?: string, style?: CSSProperties}) {
-  const model = useContext(ModelContext);
-  if (!model) throw new Error('No model');
+ const model = useContext(ModelContext);
+ if (!model) throw new Error('No model');
 
-  const state = model.state;
-  const [interactionPrompt, setInteractionPrompt] = useState('auto');
-  const modelViewerRef = useRef<any>();
-  const axesViewerRef = useRef<any>();
-  const toastRef = useRef<Toast>(null);
+ const state = model.state;
 
-  const [loadedUri, setLoadedUri] = useState<string | undefined>();
+ const [interactionPrompt, setInteractionPrompt] = useState('auto');
+ const modelViewerRef = useRef<any>();
+ const axesViewerRef = useRef<any>();
+ const toastRef = useRef<Toast>(null);
 
-  const [cachedImageHash, setCachedImageHash] = useState<{hash: string, uri: string} | undefined>(undefined);
+ const [loadedUri, setLoadedUri] = useState<string | undefined>();
+ const [cachedImageHash, setCachedImageHash] = useState<{hash: string, uri: string} | undefined>(undefined);
 
-  const modelUri = state.output?.displayFileURL ?? state.output?.outFileURL ?? '';
-  const loaded = loadedUri === modelUri;
+ const [backgroundColor, setBackgroundColor] = useState<string>(() => {
+  try {
+   const saved = localStorage.getItem(BACKGROUND_STORAGE_KEY);
+   if (saved && BACKGROUND_COLORS.some(color => color.value === saved)) {
+    return saved;
+   }
+  } catch (error) {
+   console.warn('Could not read background preference:', error);
+  }
+  return DEFAULT_BACKGROUND;
+ });
 
-  if (state?.preview) {
-    let {hash, uri} = cachedImageHash ?? {};
-    if (state.preview.blurhash && hash !== state.preview.blurhash) {
-      hash = state.preview.blurhash;
-      uri = blurHashToImage(hash, 100, 100);
-      setCachedImageHash({hash, uri});
-    } else if (state.preview.thumbhash && hash !== state.preview.thumbhash) {
-      hash = state.preview.thumbhash;
-      uri = thumbHashToImage(hash);
-      setCachedImageHash({hash, uri});
+ const changeBackgroundColor = (color: string) => {
+  setBackgroundColor(color);
+  try {
+   localStorage.setItem(BACKGROUND_STORAGE_KEY, color);
+  } catch (error) {
+   console.warn('Could not save background preference:', error);
+  }
+ };
+
+ const modelUri = state.output?.displayFileURL ?? state.output?.outFileURL ?? '';
+ const loaded = loadedUri === modelUri;
+
+ if (state?.preview) {
+  let {hash, uri} = cachedImageHash ?? {};
+  if (state.preview.blurhash && hash !== state.preview.blurhash) {
+   hash = state.preview.blurhash;
+   uri = blurHashToImage(hash, 100, 100);
+   setCachedImageHash({hash, uri});
+  } else if (state.preview.thumbhash && hash !== state.preview.thumbhash) {
+   hash = state.preview.thumbhash;
+   uri = thumbHashToImage(hash);
+   setCachedImageHash({hash, uri});
+  }
+ } else if (cachedImageHash) {
+  setCachedImageHash(undefined);
+ }
+
+ const onLoad = useCallback(async (e: any) => {
+  setLoadedUri(modelUri);
+  console.log('onLoad', e);
+  if (!modelViewerRef.current) return;
+
+  const uri = await modelViewerRef.current.toDataURL('image/png', 0.5);
+  const preview = {blurhash: await imageToBlurhash(uri)};
+  // const preview = {thumbhash: await imageToThumbhash(uri)};
+  console.log(preview);
+
+  model?.mutate(s => s.preview = preview);
+ }, [model, modelUri, setLoadedUri, modelViewerRef.current]);
+
+ useEffect(() => {
+  if (!modelViewerRef.current) return;
+  const element = modelViewerRef.current;
+  element.addEventListener('load', onLoad);
+  return () => element.removeEventListener('load', onLoad);
+ }, [modelViewerRef.current, onLoad]);
+
+ for (const ref of [modelViewerRef, axesViewerRef]) {
+  const otherRef = ref === modelViewerRef ? axesViewerRef : modelViewerRef;
+  useEffect(() => {
+   if (!ref.current) return;
+
+   function handleCameraChange(e: any) {
+    if (!otherRef.current) return;
+    if (e.detail.source === 'user-interaction') {
+     const cameraOrbit = ref.current.getCameraOrbit();
+     cameraOrbit.radius = otherRef.current.getCameraOrbit().radius;
+     otherRef.current.cameraOrbit = cameraOrbit.toString();
     }
-  } else if (cachedImageHash) {
-    setCachedImageHash(undefined);
+   }
+
+   const element = ref.current;
+   element.addEventListener('camera-change', handleCameraChange);
+   return () => element.removeEventListener('camera-change', handleCameraChange);
+  }, [ref.current, otherRef.current]);
+ }
+
+ // Cycle through predefined views when user clicks on the axes viewer
+ useEffect(() => {
+  let mouseDownSpherePoint: [number, number, number] | undefined;
+
+  function getSpherePoint() {
+   const orbit = axesViewerRef.current.getCameraOrbit();
+   return spherePoint(orbit.theta, orbit.phi);
   }
 
-  const onLoad = useCallback(async (e: any) => {
-    setLoadedUri(modelUri);
-    console.log('onLoad', e);
-
-    if (!modelViewerRef.current) return;
-
-    const uri = await modelViewerRef.current.toDataURL('image/png', 0.5);
-    const preview = {blurhash: await imageToBlurhash(uri)};
-    // const preview = {thumbhash: await imageToThumbhash(uri)};
-    console.log(preview);
-    
-    model?.mutate(s => s.preview = preview);
-  }, [model, modelUri, setLoadedUri, modelViewerRef.current]);
-
-  useEffect(() => {
-    if (!modelViewerRef.current) return;
-
-    const element = modelViewerRef.current;
-    element.addEventListener('load', onLoad);
-    return () => element.removeEventListener('load', onLoad);
-  }, [modelViewerRef.current, onLoad]);
-
-
-  for (const ref of [modelViewerRef, axesViewerRef]) {
-    const otherRef = ref === modelViewerRef ? axesViewerRef : modelViewerRef;
-    useEffect(() => {
-      if (!ref.current) return;
-
-      function handleCameraChange(e: any) {
-        if (!otherRef.current) return;
-        if (e.detail.source === 'user-interaction') {
-          const cameraOrbit = ref.current.getCameraOrbit();
-          cameraOrbit.radius = otherRef.current.getCameraOrbit().radius;
-        
-          otherRef.current.cameraOrbit = cameraOrbit.toString();
-        }
-      }
-      const element = ref.current;
-      element.addEventListener('camera-change', handleCameraChange);
-      return () => element.removeEventListener('camera-change', handleCameraChange);
-    }, [ref.current, otherRef.current]);
+  function onMouseDown(e: MouseEvent) {
+   if (e.target === axesViewerRef.current) {
+    mouseDownSpherePoint = getSpherePoint();
+   }
   }
 
-  // Cycle through predefined views when user clicks on the axes viewer
-  useEffect(() => {
-    let mouseDownSpherePoint: [number, number, number] | undefined;
-    function getSpherePoint() {
-      const orbit = axesViewerRef.current.getCameraOrbit();
-      return spherePoint(orbit.theta, orbit.phi);
+  function onMouseUp(e: MouseEvent) {
+   if (e.target === axesViewerRef.current) {
+    const euclEps = 0.01;
+    const radEps = 0.1;
+    const spherePoint = getSpherePoint();
+    const clickDist = mouseDownSpherePoint ? euclideanDist(spherePoint, mouseDownSpherePoint) : Infinity;
+
+    if (clickDist > euclEps) {
+     return;
     }
-    function onMouseDown(e: MouseEvent) {
-      if (e.target === axesViewerRef.current) {
-        mouseDownSpherePoint = getSpherePoint();
-      }
-    }
-    function onMouseUp(e: MouseEvent) {
-      if (e.target === axesViewerRef.current) {
-        const euclEps = 0.01;
-        const radEps = 0.1;
 
-        const spherePoint = getSpherePoint();
-        const clickDist = mouseDownSpherePoint ? euclideanDist(spherePoint, mouseDownSpherePoint) : Infinity;
-        if (clickDist > euclEps) {
-          return;
-        }
-        // Note: unlike the axes viewer, the model viewer has a prompt that makes the model wiggle around, we only fetch it to get the radius.
-        const axesOrbit = axesViewerRef.current.getCameraOrbit();
-        const modelOrbit = modelViewerRef.current.getCameraOrbit();
-        const [currentIndex, dist, radDist] = getClosestPredefinedOrbitIndex(axesOrbit.theta, axesOrbit.phi);
-        const newIndex = dist < euclEps && radDist < radEps ? (currentIndex + 1) % PREDEFINED_ORBITS.length : currentIndex;
-        const [name, theta, phi] = PREDEFINED_ORBITS[newIndex];
-        Object.assign(modelOrbit, {theta, phi});
-        const newOrbit = modelViewerRef.current.cameraOrbit = axesViewerRef.current.cameraOrbit = modelOrbit.toString();
-        toastRef.current?.show({severity: 'info', detail: `${name} view`, life: 1000,});
-        setInteractionPrompt('none');
-      }
-    }
-    window.addEventListener('mousedown', onMouseDown);
-    window.addEventListener('mouseup', onMouseUp);
-    // window.addEventListener('click', onClick);
-    return () => {
-      // window.removeEventListener('click', onClick);
-      window.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('mouseup', onMouseUp);
-    };
-  });
+    const axesOrbit = axesViewerRef.current.getCameraOrbit();
+    const modelOrbit = modelViewerRef.current.getCameraOrbit();
 
-  return (
-    <div className={className}
-          style={{
-              display: 'flex',
-              flexDirection: 'column', 
-              position: 'relative',
-              flex: 1, 
-              width: '100%',
-              ...(style ?? {})
-          }}>
-      <Toast ref={toastRef} position='top-right'  />
-      <style>
-        {`
-          @keyframes pulse {
-            0% { opacity: 0.4; }
-            50% { opacity: 0.7; }
-            100% { opacity: 0.4; }
-          }
-        `}
-      </style>
+    const [currentIndex, dist, radDist] = getClosestPredefinedOrbitIndex(axesOrbit.theta, axesOrbit.phi);
+    const newIndex = dist < euclEps && radDist < radEps ? (currentIndex + 1) % PREDEFINED_ORBITS.length : currentIndex;
 
-      {!loaded && cachedImageHash && 
-        <img
-        src={cachedImageHash.uri}
-        style={{
-          animation: 'pulse 1.5s ease-in-out infinite',
-          position: 'absolute',
-          pointerEvents: 'none',
-          width: '100%',
-          height: '100%'
-        }} />
-      }
+    const [name, theta, phi] = PREDEFINED_ORBITS[newIndex];
+    Object.assign(modelOrbit, {theta, phi});
 
-      <model-viewer
-        orientation="0deg -90deg 0deg"
-        class="main-viewer"
-        src={modelUri}
-        style={{
-          transition: 'opacity 0.5s',
-          opacity: loaded ? 1 : 0,
-          position: 'absolute',
-          width: '100%',
-          height: '100%',
-        }}
-        camera-orbit={originalOrbit}
-        interaction-prompt={interactionPrompt}
-        environment-image="./skybox-lights.jpg"
-        max-camera-orbit="auto 180deg auto"
-        min-camera-orbit="auto 0deg auto"
-        camera-controls
-        ref={modelViewerRef}
-      >
-        <span slot="progress-bar"></span>
-      </model-viewer>
-      {state.view.showAxes && (
-        <model-viewer
-                orientation="0deg -90deg 0deg"
-                src="./axes.glb"
-                style={{
-                  position: 'absolute',
-                  bottom: 0,
-                  left: 0,
-                  zIndex: 10,
-                  height: '100px',
-                  width: '100px',
-                }}
-                loading="eager"
-                camera-orbit={originalOrbit}
-                // interpolation-decay="0"
-                environment-image="./skybox-lights.jpg"
-                max-camera-orbit="auto 180deg auto"
-                min-camera-orbit="auto 0deg auto"
-                orbit-sensitivity="5"
-                interaction-prompt="none"
-                camera-controls="false"
-                disable-zoom
-                disable-tap 
-                disable-pan
-                ref={axesViewerRef}
-        >
-          <span slot="progress-bar"></span>
-        </model-viewer>
-      )}
-    </div>
-  )
+    modelViewerRef.current.cameraOrbit = axesViewerRef.current.cameraOrbit = modelOrbit.toString();
+
+    toastRef.current?.show({severity: 'info', detail: `${name} view`, life: 1000});
+    setInteractionPrompt('none');
+   }
+  }
+
+  window.addEventListener('mousedown', onMouseDown);
+  window.addEventListener('mouseup', onMouseUp);
+
+  return () => {
+   window.removeEventListener('mousedown', onMouseDown);
+   window.removeEventListener('mouseup', onMouseUp);
+  };
+ });
+
+ return (
+  <div
+   className={className}
+   style={{
+    display: 'flex',
+    flexDirection: 'column',
+    position: 'relative',
+    flex: 1,
+    width: '100%',
+    backgroundColor,
+    ...(style ?? {})
+   }}
+  >
+   <Toast ref={toastRef} position='top-right' />
+
+   <style>
+    {`
+     @keyframes pulse {
+      0% { opacity: 0.4; }
+      50% { opacity: 0.7; }
+      100% { opacity: 0.4; }
+     }
+    `}
+   </style>
+
+   {!loaded && cachedImageHash &&
+    <img
+     src={cachedImageHash.uri}
+     style={{
+      animation: 'pulse 1.5s ease-in-out infinite',
+      position: 'absolute',
+      pointerEvents: 'none',
+      width: '100%',
+      height: '100%'
+     }}
+    />
+   }
+
+   <model-viewer
+    orientation="0deg -90deg 0deg"
+    class="main-viewer"
+    src={modelUri}
+    style={{
+     transition: 'opacity 0.5s',
+     opacity: loaded ? 1 : 0,
+     position: 'absolute',
+     width: '100%',
+     height: '100%',
+     backgroundColor,
+    }}
+    camera-orbit={originalOrbit}
+    interaction-prompt={interactionPrompt}
+    environment-image="./skybox-lights.jpg"
+    max-camera-orbit="auto 180deg auto"
+    min-camera-orbit="auto 0deg auto"
+    camera-controls
+    ref={modelViewerRef}
+   >
+    <span slot="progress-bar"></span>
+   </model-viewer>
+
+   {state.view.showAxes && (
+    <model-viewer
+     orientation="0deg -90deg 0deg"
+     src="./axes.glb"
+     style={{
+      position: 'absolute',
+      bottom: 0,
+      left: 0,
+      zIndex: 10,
+      height: '100px',
+      width: '100px',
+      backgroundColor: 'transparent',
+     }}
+     loading="eager"
+     camera-orbit={originalOrbit}
+     environment-image="./skybox-lights.jpg"
+     max-camera-orbit="auto 180deg auto"
+     min-camera-orbit="auto 0deg auto"
+     orbit-sensitivity="5"
+     interaction-prompt="none"
+     camera-controls="false"
+     disable-zoom
+     disable-tap
+     disable-pan
+     ref={axesViewerRef}
+    >
+     <span slot="progress-bar"></span>
+    </model-viewer>
+   )}
+
+   <div
+    style={{
+     position: 'absolute',
+     top: '12px',
+     right: '12px',
+     zIndex: 20,
+     display: 'flex',
+     alignItems: 'center',
+     gap: '8px',
+     padding: '6px 10px',
+     borderRadius: '6px',
+     backgroundColor: 'rgba(255,255,255,0.92)',
+     boxShadow: '0 2px 8px rgba(0,0,0,0.2)',
+    }}
+   >
+    <label
+     htmlFor="viewer-background-color"
+     style={{
+      fontSize: '13px',
+      color: '#222',
+      fontWeight: 500,
+     }}
+    >
+     Bakgrund
+    </label>
+
+    <select
+     id="viewer-background-color"
+     value={backgroundColor}
+     onChange={e => changeBackgroundColor(e.target.value)}
+     style={{
+      fontSize: '13px',
+      padding: '4px 6px',
+      borderRadius: '4px',
+      border: '1px solid #aaa',
+      backgroundColor: '#fff',
+      color: '#222',
+      cursor: 'pointer',
+     }}
+    >
+     {BACKGROUND_COLORS.map(color => (
+      <option key={color.value} value={color.value}>
+       {color.name}
+      </option>
+     ))}
+    </select>
+   </div>
+  </div>
+ );
 }
