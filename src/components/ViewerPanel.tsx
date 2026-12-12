@@ -39,23 +39,29 @@ const BACKGROUND_EVENT = 'openscad-playground-background-change';
 const DIMENSIONS_STORAGE_KEY = 'openscad-playground-show-dimensions';
 const DIMENSIONS_EVENT = 'openscad-playground-dimensions-change';
 
-type ModelDimensions = {
+const MEASURE_EVENT = 'openscad-playground-measure-change';
+const MEASURE_RESET_EVENT = 'openscad-playground-measure-reset';
+
+type Vector3 = {
  x: number;
  y: number;
  z: number;
 };
 
+type MeasurementPoint = {
+ position: Vector3;
+ normal: Vector3;
+};
+
 function getSavedBackground(): string {
  try {
   const saved = localStorage.getItem(BACKGROUND_STORAGE_KEY);
-
   if (saved && BACKGROUND_COLORS.some(color => color.value === saved)) {
    return saved;
   }
  } catch (error) {
   console.warn('Could not read background preference:', error);
  }
-
  return DEFAULT_BACKGROUND;
 }
 
@@ -65,7 +71,6 @@ function getSavedDimensions(): boolean {
  } catch (error) {
   console.warn('Could not read dimensions preference:', error);
  }
-
  return false;
 }
 
@@ -116,6 +121,28 @@ const originalOrbit = (([name, theta, phi]) =>
  `${theta}rad ${phi}rad auto`
 )(PREDEFINED_ORBITS[0]);
 
+function validVector(value: any): value is Vector3 {
+ return value &&
+  Number.isFinite(value.x) &&
+  Number.isFinite(value.y) &&
+  Number.isFinite(value.z);
+}
+
+function distanceBetween(a: Vector3, b: Vector3): number {
+ return Math.hypot(
+  b.x - a.x,
+  b.y - a.y,
+  b.z - a.z
+ );
+}
+
+function formatDimension(value: number): string {
+ return value.toLocaleString('sv-SE', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1
+ });
+}
+
 export default function ViewerPanel({
  className,
  style
@@ -135,16 +162,24 @@ export default function ViewerPanel({
  const toastRef = useRef<Toast>(null);
 
  const [loadedUri, setLoadedUri] = useState<string | undefined>();
-
  const [cachedImageHash, setCachedImageHash] = useState<
   {hash: string, uri: string} | undefined
  >(undefined);
 
  const [backgroundColor, setBackgroundColor] = useState(getSavedBackground);
-
  const [showDimensions, setShowDimensions] = useState(getSavedDimensions);
 
- const [dimensions, setDimensions] = useState<ModelDimensions | null>(null);
+ const [dimensions, setDimensions] = useState<Vector3 | null>(null);
+
+ const [measureEnabled, setMeasureEnabled] = useState(false);
+ const [measurementPoints, setMeasurementPoints] = useState<MeasurementPoint[]>([]);
+
+ const pointerStart = useRef<{
+  x: number;
+  y: number;
+  id: number;
+  time: number;
+ } | null>(null);
 
  const modelUri =
   state.output?.displayFileURL ??
@@ -153,7 +188,6 @@ export default function ViewerPanel({
 
  const loaded = loadedUri === modelUri;
 
- // Listen for background changes from SettingsMenu.
  useEffect(() => {
   const handleBackgroundChange = (event: Event) => {
    const customEvent = event as CustomEvent<{color: string}>;
@@ -171,7 +205,6 @@ export default function ViewerPanel({
   };
  }, []);
 
- // Listen for dimensions visibility changes.
  useEffect(() => {
   const handleDimensionsChange = (event: Event) => {
    const customEvent = event as CustomEvent<{visible: boolean}>;
@@ -188,6 +221,29 @@ export default function ViewerPanel({
   };
  }, []);
 
+ useEffect(() => {
+  const handleMeasureChange = (event: Event) => {
+   const customEvent = event as CustomEvent<{enabled: boolean}>;
+
+   if (typeof customEvent.detail?.enabled === 'boolean') {
+    setMeasureEnabled(customEvent.detail.enabled);
+    setMeasurementPoints([]);
+   }
+  };
+
+  const handleMeasureReset = () => {
+   setMeasurementPoints([]);
+  };
+
+  window.addEventListener(MEASURE_EVENT, handleMeasureChange);
+  window.addEventListener(MEASURE_RESET_EVENT, handleMeasureReset);
+
+  return () => {
+   window.removeEventListener(MEASURE_EVENT, handleMeasureChange);
+   window.removeEventListener(MEASURE_RESET_EVENT, handleMeasureReset);
+  };
+ }, []);
+
  const updateDimensions = useCallback(() => {
   const viewer = modelViewerRef.current;
 
@@ -199,18 +255,13 @@ export default function ViewerPanel({
   try {
    const result = viewer.getDimensions();
 
-   if (
-    !result ||
-    !Number.isFinite(result.x) ||
-    !Number.isFinite(result.y) ||
-    !Number.isFinite(result.z)
-   ) {
+   if (!validVector(result)) {
     setDimensions(null);
     return;
    }
 
-   // The existing OpenSCAD GLB exporter writes coordinates
-   // without unit conversion. Numeric values are treated as mm.
+   // OpenSCAD uses Z as height.
+   // The model viewer reports the rotated Y/Z axes.
    setDimensions({
     x: result.x,
     y: result.z,
@@ -222,12 +273,11 @@ export default function ViewerPanel({
   }
  }, []);
 
- // Clear old dimensions whenever the model changes.
  useEffect(() => {
   setDimensions(null);
+  setMeasurementPoints([]);
  }, [modelUri]);
 
- // Update dimensions when enabled for an already loaded model.
  useEffect(() => {
   if (showDimensions && loaded) {
    updateDimensions();
@@ -261,10 +311,7 @@ export default function ViewerPanel({
   const uri = await modelViewerRef.current.toDataURL('image/png', 0.5);
   const preview = {blurhash: await imageToBlurhash(uri)};
 
-  // const preview = {thumbhash: await imageToThumbhash(uri)};
-
   console.log(preview);
-
   model?.mutate(s => s.preview = preview);
 
  }, [model, modelUri, setLoadedUri, updateDimensions, modelViewerRef.current]);
@@ -276,7 +323,6 @@ export default function ViewerPanel({
   element.addEventListener('load', onLoad);
 
   return () => element.removeEventListener('load', onLoad);
-
  }, [modelViewerRef.current, onLoad]);
 
  for (const ref of [modelViewerRef, axesViewerRef]) {
@@ -307,7 +353,6 @@ export default function ViewerPanel({
   }, [ref.current, otherRef.current]);
  }
 
- // Cycle through predefined views when user clicks on the axes viewer.
  useEffect(() => {
   let mouseDownSpherePoint: [number, number, number] | undefined;
 
@@ -326,25 +371,19 @@ export default function ViewerPanel({
    if (e.target === axesViewerRef.current) {
     const euclEps = 0.01;
     const radEps = 0.1;
-
     const spherePoint = getSpherePoint();
 
     const clickDist = mouseDownSpherePoint
      ? euclideanDist(spherePoint, mouseDownSpherePoint)
      : Infinity;
 
-    if (clickDist > euclEps) {
-     return;
-    }
+    if (clickDist > euclEps) return;
 
     const axesOrbit = axesViewerRef.current.getCameraOrbit();
     const modelOrbit = modelViewerRef.current.getCameraOrbit();
 
     const [currentIndex, dist, radDist] =
-     getClosestPredefinedOrbitIndex(
-      axesOrbit.theta,
-      axesOrbit.phi
-     );
+     getClosestPredefinedOrbitIndex(axesOrbit.theta, axesOrbit.phi);
 
     const newIndex =
      dist < euclEps && radDist < radEps
@@ -378,11 +417,95 @@ export default function ViewerPanel({
   };
  });
 
- const formatDimension = (value: number) =>
-  value.toLocaleString('sv-SE', {
-   minimumFractionDigits: 1,
-   maximumFractionDigits: 1
-  });
+ const handlePointerDown = (event: any) => {
+  if (!measureEnabled || !loaded) return;
+
+  const e = event.nativeEvent as PointerEvent;
+
+  if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) {
+   pointerStart.current = null;
+   return;
+  }
+
+  pointerStart.current = {
+   x: e.clientX,
+   y: e.clientY,
+   id: e.pointerId,
+   time: Date.now()
+  };
+ };
+
+ const handlePointerUp = (event: any) => {
+  if (!measureEnabled || !loaded) return;
+
+  const e = event.nativeEvent as PointerEvent;
+  const start = pointerStart.current;
+  pointerStart.current = null;
+
+  if (!start || start.id !== e.pointerId || !e.isPrimary) return;
+
+  const movement = Math.hypot(
+   e.clientX - start.x,
+   e.clientY - start.y
+  );
+
+  // Ignore camera dragging and long presses.
+  if (movement > 8 || Date.now() - start.time > 700) return;
+
+  const viewer = modelViewerRef.current;
+
+  if (!viewer || typeof viewer.positionAndNormalFromPoint !== 'function') {
+   toastRef.current?.show({
+    severity: 'warn',
+    detail: 'Punktmätning stöds inte av denna 3D-visare.',
+    life: 3000
+   });
+   return;
+  }
+
+  try {
+   const hit = viewer.positionAndNormalFromPoint(
+    e.clientX,
+    e.clientY
+   );
+
+   if (!hit || !validVector(hit.position)) {
+    return;
+   }
+
+   const point: MeasurementPoint = {
+    position: {
+     x: hit.position.x,
+     y: hit.position.y,
+     z: hit.position.z
+    },
+    normal: validVector(hit.normal)
+     ? {
+        x: hit.normal.x,
+        y: hit.normal.y,
+        z: hit.normal.z
+       }
+     : {x: 0, y: 1, z: 0}
+   };
+
+   setMeasurementPoints(previous => {
+    if (previous.length >= 2) return [point];
+    return [...previous, point];
+   });
+  } catch (error) {
+   console.warn('Could not measure point:', error);
+  }
+ };
+
+ const pointA = measurementPoints[0];
+ const pointB = measurementPoints[1];
+
+ const measurement = pointA && pointB ? {
+  distance: distanceBetween(pointA.position, pointB.position),
+  dx: Math.abs(pointB.position.x - pointA.position.x),
+  dy: Math.abs(pointB.position.z - pointA.position.z),
+  dz: Math.abs(pointB.position.y - pointA.position.y)
+ } : null;
 
  return (
   <div
@@ -405,6 +528,18 @@ export default function ViewerPanel({
       0% { opacity: 0.4; }
       50% { opacity: 0.7; }
       100% { opacity: 0.4; }
+     }
+
+     .measurement-hotspot {
+      display: block;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      border: 2px solid white;
+      background: #ff5722;
+      box-shadow: 0 0 0 2px rgba(0,0,0,0.45);
+      pointer-events: none;
+      --min-hotspot-opacity: 1;
      }
     `}
    </style>
@@ -433,6 +568,7 @@ export default function ViewerPanel({
      width: '100%',
      height: '100%',
      backgroundColor,
+     cursor: measureEnabled ? 'crosshair' : 'grab'
     }}
     camera-orbit={originalOrbit}
     interaction-prompt={interactionPrompt}
@@ -441,8 +577,22 @@ export default function ViewerPanel({
     min-camera-orbit="auto 0deg auto"
     camera-controls
     ref={modelViewerRef}
+    onPointerDown={handlePointerDown}
+    onPointerUp={handlePointerUp}
+    onPointerCancel={() => {pointerStart.current = null;}}
    >
     <span slot="progress-bar"></span>
+
+    {measureEnabled && measurementPoints.map((point, index) => (
+     <div
+      key={index}
+      slot={`hotspot-measure-${index}`}
+      className="measurement-hotspot"
+      data-position={`${point.position.x}m ${point.position.y}m ${point.position.z}m`}
+      data-normal={`${point.normal.x} ${point.normal.y} ${point.normal.z}`}
+      aria-label={`Mätpunkt ${index + 1}`}
+     />
+    ))}
    </model-viewer>
 
    {state.view.showAxes && (
@@ -475,6 +625,60 @@ export default function ViewerPanel({
     </model-viewer>
    )}
 
+   {measureEnabled && (
+    <div
+     aria-live="polite"
+     style={{
+      position: 'absolute',
+      top: '12px',
+      right: '12px',
+      zIndex: 20,
+      padding: '10px 14px',
+      borderRadius: '7px',
+      backgroundColor: 'rgba(25,25,25,0.90)',
+      color: '#fff',
+      fontSize: '13px',
+      lineHeight: '1.7',
+      maxWidth: 'calc(100% - 24px)',
+      boxSizing: 'border-box'
+     }}
+    >
+     <div style={{fontWeight: 600}}>
+      Mätverktyg
+     </div>
+
+     {!pointA && <div>Välj första punkten</div>}
+     {pointA && !pointB && <div>Välj andra punkten</div>}
+
+     {measurement && (
+      <>
+       <div style={{fontWeight: 600, marginTop: '5px'}}>
+        Avstånd: {formatDimension(measurement.distance)} mm
+       </div>
+       <div>ΔX: {formatDimension(measurement.dx)} mm</div>
+       <div>ΔY: {formatDimension(measurement.dy)} mm</div>
+       <div>ΔZ: {formatDimension(measurement.dz)} mm</div>
+      </>
+     )}
+
+     <button
+      type="button"
+      onClick={() => setMeasurementPoints([])}
+      style={{
+       marginTop: '8px',
+       padding: '6px 10px',
+       cursor: 'pointer',
+       borderRadius: '5px',
+       border: '1px solid #aaa',
+       backgroundColor: '#fff',
+       color: '#222'
+      }}
+     >
+      Nollställ mätning
+     </button>
+    </div>
+   )}
+
    {showDimensions && loaded && (
     <div
      aria-live="polite"
@@ -495,12 +699,7 @@ export default function ViewerPanel({
       boxSizing: 'border-box'
      }}
     >
-     <div
-      style={{
-       fontWeight: 600,
-       marginBottom: '4px'
-      }}
-     >
+     <div style={{fontWeight: 600, marginBottom: '4px'}}>
       Modellmått
      </div>
 
