@@ -25,17 +25,18 @@ const BACKGROUND_EVENT = 'openscad-playground-background-change';
 const DIMENSIONS_STORAGE_KEY = 'openscad-playground-show-dimensions';
 const DIMENSIONS_EVENT = 'openscad-playground-dimensions-change';
 
+const MEASURE_EVENT = 'openscad-playground-measure-change';
+const MEASURE_RESET_EVENT = 'openscad-playground-measure-reset';
+
 function getSavedBackground(): string {
  try {
   const saved = localStorage.getItem(BACKGROUND_STORAGE_KEY);
-
   if (saved && BACKGROUND_COLORS.some(color => color.value === saved)) {
    return saved;
   }
  } catch (error) {
   console.warn('Could not read background preference:', error);
  }
-
  return DEFAULT_BACKGROUND;
 }
 
@@ -45,7 +46,6 @@ function getSavedDimensions(): boolean {
  } catch (error) {
   console.warn('Could not read dimensions preference:', error);
  }
-
  return false;
 }
 
@@ -65,11 +65,10 @@ export default function SettingsMenu({
  const [backgroundDialogVisible, setBackgroundDialogVisible] = useState(false);
  const [backgroundColor, setBackgroundColor] = useState(getSavedBackground);
  const [showDimensions, setShowDimensions] = useState(getSavedDimensions);
+ const [measureEnabled, setMeasureEnabled] = useState(false);
 
  const changeBackgroundColor = (color: string) => {
-  if (!BACKGROUND_COLORS.some(item => item.value === color)) {
-   return;
-  }
+  if (!BACKGROUND_COLORS.some(item => item.value === color)) return;
 
   setBackgroundColor(color);
 
@@ -80,15 +79,12 @@ export default function SettingsMenu({
   }
 
   window.dispatchEvent(
-   new CustomEvent(BACKGROUND_EVENT, {
-    detail: {color}
-   })
+   new CustomEvent(BACKGROUND_EVENT, {detail: {color}})
   );
  };
 
  const changeDimensionsVisibility = () => {
   const newValue = !showDimensions;
-
   setShowDimensions(newValue);
 
   try {
@@ -102,6 +98,21 @@ export default function SettingsMenu({
     detail: {visible: newValue}
    })
   );
+ };
+
+ const changeMeasureVisibility = () => {
+  const newValue = !measureEnabled;
+  setMeasureEnabled(newValue);
+
+  window.dispatchEvent(
+   new CustomEvent(MEASURE_EVENT, {
+    detail: {enabled: newValue}
+   })
+  );
+ };
+
+ const resetMeasurement = () => {
+  window.dispatchEvent(new Event(MEASURE_RESET_EVENT));
  };
 
  return (
@@ -149,6 +160,20 @@ export default function SettingsMenu({
       label: showDimensions ? 'Dölj modellmått' : 'Visa modellmått',
       icon: 'pi pi-arrows-alt',
       command: changeDimensionsVisibility
+     },
+     {
+      separator: true
+     },
+     {
+      label: measureEnabled ? 'Stäng av mätverktyg' : 'Aktivera mätverktyg',
+      icon: 'pi pi-pencil',
+      command: changeMeasureVisibility
+     },
+     {
+      label: 'Nollställ mätning',
+      icon: 'pi pi-refresh',
+      disabled: !measureEnabled,
+      command: resetMeasurement
      },
      ...(isInStandaloneMode() ? [
       {
@@ -198,9 +223,7 @@ export default function SettingsMenu({
     dismissableMask
     draggable={false}
     resizable={false}
-    style={{
-     width: 'min(350px, 90vw)'
-    }}
+    style={{width: 'min(350px, 90vw)'}}
    >
     <div
      style={{
@@ -240,7 +263,7 @@ export default function SettingsMenu({
        height: '55px',
        borderRadius: '6px',
        border: '1px solid #888',
-       backgroundColor: backgroundColor
+       backgroundColor
       }}
      />
 
