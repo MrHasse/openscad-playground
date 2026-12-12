@@ -213,8 +213,8 @@ export default function ViewerPanel({
    // without unit conversion. Numeric values are treated as mm.
    setDimensions({
     x: result.x,
-    y: result.y,
-    z: result.z
+    y: result.z,
+    z: result.y
    });
   } catch (error) {
    console.warn('Could not calculate model dimensions:', error);
