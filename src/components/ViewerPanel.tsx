@@ -1,9 +1,23 @@
 // Portions of this file are Copyright 2021 Google LLC, and licensed under GPL2+. See COPYING.
 
-import { CSSProperties, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+ CSSProperties,
+ useCallback,
+ useContext,
+ useEffect,
+ useRef,
+ useState
+} from 'react';
+
 import { ModelContext } from './contexts.ts';
 import { Toast } from 'primereact/toast';
-import { blurHashToImage, imageToBlurhash, imageToThumbhash, thumbHashToImage } from '../io/image_hashes.ts';
+
+import {
+ blurHashToImage,
+ imageToBlurhash,
+ imageToThumbhash,
+ thumbHashToImage
+} from '../io/image_hashes.ts';
 
 declare global {
  namespace JSX {
@@ -33,14 +47,28 @@ const BACKGROUND_COLORS = [
 ];
 
 const DEFAULT_BACKGROUND = '#606060';
-const BACKGROUND_STORAGE_KEY = 'openscad-playground-viewer-background';
-const BACKGROUND_EVENT = 'openscad-playground-background-change';
 
-const DIMENSIONS_STORAGE_KEY = 'openscad-playground-show-dimensions';
-const DIMENSIONS_EVENT = 'openscad-playground-dimensions-change';
+const BACKGROUND_STORAGE_KEY =
+ 'openscad-playground-viewer-background';
 
-const MEASURE_EVENT = 'openscad-playground-measure-change';
-const MEASURE_RESET_EVENT = 'openscad-playground-measure-reset';
+const BACKGROUND_EVENT =
+ 'openscad-playground-background-change';
+
+const DIMENSIONS_STORAGE_KEY =
+ 'openscad-playground-show-dimensions';
+
+const DIMENSIONS_EVENT =
+ 'openscad-playground-dimensions-change';
+
+const MEASURE_EVENT =
+ 'openscad-playground-measure-change';
+
+const MEASURE_RESET_EVENT =
+ 'openscad-playground-measure-reset';
+
+// Measurement line appearance
+const MEASURE_LINE_COLOR = '#FF3333';
+const MEASURE_LINE_WIDTH = 2;
 
 type Vector3 = {
  x: number;
@@ -53,15 +81,25 @@ type MeasurementPoint = {
  normal: Vector3;
 };
 
+type ScreenPoint = {
+ x: number;
+ y: number;
+};
+
 function getSavedBackground(): string {
  try {
   const saved = localStorage.getItem(BACKGROUND_STORAGE_KEY);
-  if (saved && BACKGROUND_COLORS.some(color => color.value === saved)) {
+
+  if (
+   saved &&
+   BACKGROUND_COLORS.some(color => color.value === saved)
+  ) {
    return saved;
   }
  } catch (error) {
   console.warn('Could not read background preference:', error);
  }
+
  return DEFAULT_BACKGROUND;
 }
 
@@ -71,10 +109,14 @@ function getSavedDimensions(): boolean {
  } catch (error) {
   console.warn('Could not read dimensions preference:', error);
  }
+
  return false;
 }
 
-function spherePoint(theta: number, phi: number): [number, number, number] {
+function spherePoint(
+ theta: number,
+ phi: number
+): [number, number, number] {
  return [
   Math.cos(theta) * Math.sin(phi),
   Math.sin(theta) * Math.sin(phi),
@@ -82,10 +124,14 @@ function spherePoint(theta: number, phi: number): [number, number, number] {
  ];
 }
 
-function euclideanDist(a: [number, number, number], b: [number, number, number]): number {
+function euclideanDist(
+ a: [number, number, number],
+ b: [number, number, number]
+): number {
  const dx = a[0] - b[0];
  const dy = a[1] - b[1];
  const dz = a[2] - b[2];
+
  return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 
@@ -101,12 +147,21 @@ function getClosestPredefinedOrbitIndex(
  phi: number
 ): [number, number, number] {
  const point = spherePoint(theta, phi);
- const points = PREDEFINED_ORBITS.map(([_, t, p]) => spherePoint(t, p));
- const distances = points.map(p => euclideanDist(point, p));
+
+ const points = PREDEFINED_ORBITS.map(
+  ([_, t, p]) => spherePoint(t, p)
+ );
+
+ const distances = points.map(
+  p => euclideanDist(point, p)
+ );
 
  const radDistances = PREDEFINED_ORBITS.map(
   ([_, ptheta, pphi]) =>
-   Math.max(radDist(theta, ptheta), radDist(phi, pphi))
+   Math.max(
+    radDist(theta, ptheta),
+    radDist(phi, pphi)
+   )
  );
 
  const [index, dist] = distances.reduce(
@@ -128,7 +183,10 @@ function validVector(value: any): value is Vector3 {
   Number.isFinite(value.z);
 }
 
-function distanceBetween(a: Vector3, b: Vector3): number {
+function distanceBetween(
+ a: Vector3,
+ b: Vector3
+): number {
  return Math.hypot(
   b.x - a.x,
   b.y - a.y,
@@ -151,28 +209,47 @@ export default function ViewerPanel({
  style?: CSSProperties
 }) {
  const model = useContext(ModelContext);
+
  if (!model) throw new Error('No model');
 
  const state = model.state;
 
- const [interactionPrompt, setInteractionPrompt] = useState('auto');
+ const [interactionPrompt, setInteractionPrompt] =
+  useState('auto');
 
  const modelViewerRef = useRef<any>();
  const axesViewerRef = useRef<any>();
+
+ const containerRef = useRef<HTMLDivElement>(null);
+
+ const hotspotARef = useRef<HTMLDivElement>(null);
+ const hotspotBRef = useRef<HTMLDivElement>(null);
+
+ const lineRef = useRef<SVGLineElement>(null);
+
  const toastRef = useRef<Toast>(null);
 
- const [loadedUri, setLoadedUri] = useState<string | undefined>();
+ const [loadedUri, setLoadedUri] =
+  useState<string | undefined>();
+
  const [cachedImageHash, setCachedImageHash] = useState<
   {hash: string, uri: string} | undefined
  >(undefined);
 
- const [backgroundColor, setBackgroundColor] = useState(getSavedBackground);
- const [showDimensions, setShowDimensions] = useState(getSavedDimensions);
+ const [backgroundColor, setBackgroundColor] =
+  useState(getSavedBackground);
 
- const [dimensions, setDimensions] = useState<Vector3 | null>(null);
+ const [showDimensions, setShowDimensions] =
+  useState(getSavedDimensions);
 
- const [measureEnabled, setMeasureEnabled] = useState(false);
- const [measurementPoints, setMeasurementPoints] = useState<MeasurementPoint[]>([]);
+ const [dimensions, setDimensions] =
+  useState<Vector3 | null>(null);
+
+ const [measureEnabled, setMeasureEnabled] =
+  useState(false);
+
+ const [measurementPoints, setMeasurementPoints] =
+  useState<MeasurementPoint[]>([]);
 
  const pointerStart = useRef<{
   x: number;
@@ -188,44 +265,71 @@ export default function ViewerPanel({
 
  const loaded = loadedUri === modelUri;
 
+ // Background color updates
  useEffect(() => {
   const handleBackgroundChange = (event: Event) => {
-   const customEvent = event as CustomEvent<{color: string}>;
+   const customEvent =
+    event as CustomEvent<{color: string}>;
+
    const color = customEvent.detail?.color;
 
-   if (BACKGROUND_COLORS.some(item => item.value === color)) {
+   if (
+    BACKGROUND_COLORS.some(
+     item => item.value === color
+    )
+   ) {
     setBackgroundColor(color);
    }
   };
 
-  window.addEventListener(BACKGROUND_EVENT, handleBackgroundChange);
+  window.addEventListener(
+   BACKGROUND_EVENT,
+   handleBackgroundChange
+  );
 
   return () => {
-   window.removeEventListener(BACKGROUND_EVENT, handleBackgroundChange);
+   window.removeEventListener(
+    BACKGROUND_EVENT,
+    handleBackgroundChange
+   );
   };
  }, []);
 
+ // Dimensions visibility
  useEffect(() => {
   const handleDimensionsChange = (event: Event) => {
-   const customEvent = event as CustomEvent<{visible: boolean}>;
+   const customEvent =
+    event as CustomEvent<{visible: boolean}>;
 
-   if (typeof customEvent.detail?.visible === 'boolean') {
+   if (
+    typeof customEvent.detail?.visible === 'boolean'
+   ) {
     setShowDimensions(customEvent.detail.visible);
    }
   };
 
-  window.addEventListener(DIMENSIONS_EVENT, handleDimensionsChange);
+  window.addEventListener(
+   DIMENSIONS_EVENT,
+   handleDimensionsChange
+  );
 
   return () => {
-   window.removeEventListener(DIMENSIONS_EVENT, handleDimensionsChange);
+   window.removeEventListener(
+    DIMENSIONS_EVENT,
+    handleDimensionsChange
+   );
   };
  }, []);
 
+ // Measurement controls
  useEffect(() => {
   const handleMeasureChange = (event: Event) => {
-   const customEvent = event as CustomEvent<{enabled: boolean}>;
+   const customEvent =
+    event as CustomEvent<{enabled: boolean}>;
 
-   if (typeof customEvent.detail?.enabled === 'boolean') {
+   if (
+    typeof customEvent.detail?.enabled === 'boolean'
+   ) {
     setMeasureEnabled(customEvent.detail.enabled);
     setMeasurementPoints([]);
    }
@@ -235,19 +339,154 @@ export default function ViewerPanel({
    setMeasurementPoints([]);
   };
 
-  window.addEventListener(MEASURE_EVENT, handleMeasureChange);
-  window.addEventListener(MEASURE_RESET_EVENT, handleMeasureReset);
+  window.addEventListener(
+   MEASURE_EVENT,
+   handleMeasureChange
+  );
+
+  window.addEventListener(
+   MEASURE_RESET_EVENT,
+   handleMeasureReset
+  );
 
   return () => {
-   window.removeEventListener(MEASURE_EVENT, handleMeasureChange);
-   window.removeEventListener(MEASURE_RESET_EVENT, handleMeasureReset);
+   window.removeEventListener(
+    MEASURE_EVENT,
+    handleMeasureChange
+   );
+
+   window.removeEventListener(
+    MEASURE_RESET_EVENT,
+    handleMeasureReset
+   );
   };
  }, []);
 
+ // Update measurement line from the projected hotspots.
+ const updateMeasurementLine = useCallback(() => {
+  const line = lineRef.current;
+  const container = containerRef.current;
+
+  const hotspotA = hotspotARef.current;
+  const hotspotB = hotspotBRef.current;
+
+  if (
+   !line ||
+   !container ||
+   !hotspotA ||
+   !hotspotB
+  ) {
+   return;
+  }
+
+  const containerRect =
+   container.getBoundingClientRect();
+
+  const rectA =
+   hotspotA.getBoundingClientRect();
+
+  const rectB =
+   hotspotB.getBoundingClientRect();
+
+  const pointA: ScreenPoint = {
+   x: rectA.left + rectA.width / 2 - containerRect.left,
+   y: rectA.top + rectA.height / 2 - containerRect.top
+  };
+
+  const pointB: ScreenPoint = {
+   x: rectB.left + rectB.width / 2 - containerRect.left,
+   y: rectB.top + rectB.height / 2 - containerRect.top
+  };
+
+  if (
+   !Number.isFinite(pointA.x) ||
+   !Number.isFinite(pointA.y) ||
+   !Number.isFinite(pointB.x) ||
+   !Number.isFinite(pointB.y)
+  ) {
+   return;
+  }
+
+  line.setAttribute('x1', String(pointA.x));
+  line.setAttribute('y1', String(pointA.y));
+
+  line.setAttribute('x2', String(pointB.x));
+  line.setAttribute('y2', String(pointB.y));
+
+ }, []);
+
+ // Keep the line synchronized with camera movement.
+ useEffect(() => {
+  if (
+   !measureEnabled ||
+   measurementPoints.length !== 2
+  ) {
+   return;
+  }
+
+  const viewer = modelViewerRef.current;
+  const container = containerRef.current;
+
+  if (!viewer || !container) return;
+
+  let animationFrame = 0;
+
+  const scheduleLineUpdate = () => {
+   cancelAnimationFrame(animationFrame);
+
+   animationFrame = requestAnimationFrame(() => {
+    updateMeasurementLine();
+   });
+  };
+
+  const resizeObserver =
+   new ResizeObserver(scheduleLineUpdate);
+
+  resizeObserver.observe(container);
+
+  viewer.addEventListener(
+   'camera-change',
+   scheduleLineUpdate
+  );
+
+  window.addEventListener(
+   'resize',
+   scheduleLineUpdate
+  );
+
+  scheduleLineUpdate();
+
+  return () => {
+   cancelAnimationFrame(animationFrame);
+
+   resizeObserver.disconnect();
+
+   viewer.removeEventListener(
+    'camera-change',
+    scheduleLineUpdate
+   );
+
+   window.removeEventListener(
+    'resize',
+    scheduleLineUpdate
+   );
+  };
+
+ }, [
+  measureEnabled,
+  measurementPoints,
+  updateMeasurementLine
+ ]);
+
+ // Read model dimensions
  const updateDimensions = useCallback(() => {
   const viewer = modelViewerRef.current;
 
-  if (!viewer || !viewer.loaded || !viewer.getDimensions) {
+  if (
+   !viewer ||
+   !viewer.loaded ||
+   !viewer.getDimensions
+  ) {
    setDimensions(null);
    return;
   }
@@ -260,15 +499,19 @@ export default function ViewerPanel({
     return;
    }
 
-   // OpenSCAD uses Z as height.
-   // The model viewer reports the rotated Y/Z axes.
+   // Correct Y/Z axis order for OpenSCAD.
    setDimensions({
     x: result.x,
     y: result.z,
     z: result.y
    });
+
   } catch (error) {
-   console.warn('Could not calculate model dimensions:', error);
+   console.warn(
+    'Could not calculate model dimensions:',
+    error
+   );
+
    setDimensions(null);
   }
  }, []);
@@ -282,51 +525,91 @@ export default function ViewerPanel({
   if (showDimensions && loaded) {
    updateDimensions();
   }
- }, [showDimensions, loaded, updateDimensions]);
+ }, [
+  showDimensions,
+  loaded,
+  updateDimensions
+ ]);
 
+ // Cached model preview
  if (state?.preview) {
   let {hash, uri} = cachedImageHash ?? {};
 
-  if (state.preview.blurhash && hash !== state.preview.blurhash) {
+  if (
+   state.preview.blurhash &&
+   hash !== state.preview.blurhash
+  ) {
    hash = state.preview.blurhash;
    uri = blurHashToImage(hash, 100, 100);
+
    setCachedImageHash({hash, uri});
-  } else if (state.preview.thumbhash && hash !== state.preview.thumbhash) {
+
+  } else if (
+   state.preview.thumbhash &&
+   hash !== state.preview.thumbhash
+  ) {
    hash = state.preview.thumbhash;
    uri = thumbHashToImage(hash);
+
    setCachedImageHash({hash, uri});
   }
+
  } else if (cachedImageHash) {
   setCachedImageHash(undefined);
  }
 
  const onLoad = useCallback(async (e: any) => {
   setLoadedUri(modelUri);
+
   console.log('onLoad', e);
 
   if (!modelViewerRef.current) return;
 
   updateDimensions();
 
-  const uri = await modelViewerRef.current.toDataURL('image/png', 0.5);
-  const preview = {blurhash: await imageToBlurhash(uri)};
+  const uri =
+   await modelViewerRef.current.toDataURL(
+    'image/png',
+    0.5
+   );
+
+  const preview = {
+   blurhash: await imageToBlurhash(uri)
+  };
 
   console.log(preview);
+
   model?.mutate(s => s.preview = preview);
 
- }, [model, modelUri, setLoadedUri, updateDimensions, modelViewerRef.current]);
+ }, [
+  model,
+  modelUri,
+  setLoadedUri,
+  updateDimensions,
+  modelViewerRef.current
+ ]);
 
  useEffect(() => {
   if (!modelViewerRef.current) return;
 
   const element = modelViewerRef.current;
+
   element.addEventListener('load', onLoad);
 
-  return () => element.removeEventListener('load', onLoad);
+  return () =>
+   element.removeEventListener('load', onLoad);
+
  }, [modelViewerRef.current, onLoad]);
 
- for (const ref of [modelViewerRef, axesViewerRef]) {
-  const otherRef = ref === modelViewerRef ? axesViewerRef : modelViewerRef;
+ // Synchronize model and axes camera
+ for (const ref of [
+  modelViewerRef,
+  axesViewerRef
+ ]) {
+  const otherRef =
+   ref === modelViewerRef
+    ? axesViewerRef
+    : modelViewerRef;
 
   useEffect(() => {
    if (!ref.current) return;
@@ -334,65 +617,114 @@ export default function ViewerPanel({
    function handleCameraChange(e: any) {
     if (!otherRef.current) return;
 
-    if (e.detail.source === 'user-interaction') {
-     const cameraOrbit = ref.current.getCameraOrbit();
+    if (
+     e.detail.source === 'user-interaction'
+    ) {
+     const cameraOrbit =
+      ref.current.getCameraOrbit();
 
      cameraOrbit.radius =
       otherRef.current.getCameraOrbit().radius;
 
-     otherRef.current.cameraOrbit = cameraOrbit.toString();
+     otherRef.current.cameraOrbit =
+      cameraOrbit.toString();
     }
    }
 
    const element = ref.current;
-   element.addEventListener('camera-change', handleCameraChange);
+
+   element.addEventListener(
+    'camera-change',
+    handleCameraChange
+   );
 
    return () =>
-    element.removeEventListener('camera-change', handleCameraChange);
+    element.removeEventListener(
+     'camera-change',
+     handleCameraChange
+    );
 
-  }, [ref.current, otherRef.current]);
+  }, [
+   ref.current,
+   otherRef.current
+  ]);
  }
 
+ // Predefined camera views
  useEffect(() => {
-  let mouseDownSpherePoint: [number, number, number] | undefined;
+  let mouseDownSpherePoint:
+   [number, number, number] | undefined;
 
   function getSpherePoint() {
-   const orbit = axesViewerRef.current.getCameraOrbit();
-   return spherePoint(orbit.theta, orbit.phi);
+   const orbit =
+    axesViewerRef.current.getCameraOrbit();
+
+   return spherePoint(
+    orbit.theta,
+    orbit.phi
+   );
   }
 
   function onMouseDown(e: MouseEvent) {
-   if (e.target === axesViewerRef.current) {
-    mouseDownSpherePoint = getSpherePoint();
+   if (
+    e.target === axesViewerRef.current
+   ) {
+    mouseDownSpherePoint =
+     getSpherePoint();
    }
   }
 
   function onMouseUp(e: MouseEvent) {
-   if (e.target === axesViewerRef.current) {
+   if (
+    e.target === axesViewerRef.current
+   ) {
     const euclEps = 0.01;
     const radEps = 0.1;
+
     const spherePoint = getSpherePoint();
 
-    const clickDist = mouseDownSpherePoint
-     ? euclideanDist(spherePoint, mouseDownSpherePoint)
-     : Infinity;
+    const clickDist =
+     mouseDownSpherePoint
+      ? euclideanDist(
+       spherePoint,
+       mouseDownSpherePoint
+      )
+      : Infinity;
 
     if (clickDist > euclEps) return;
 
-    const axesOrbit = axesViewerRef.current.getCameraOrbit();
-    const modelOrbit = modelViewerRef.current.getCameraOrbit();
+    const axesOrbit =
+     axesViewerRef.current.getCameraOrbit();
 
-    const [currentIndex, dist, radDist] =
-     getClosestPredefinedOrbitIndex(axesOrbit.theta, axesOrbit.phi);
+    const modelOrbit =
+     modelViewerRef.current.getCameraOrbit();
+
+    const [
+     currentIndex,
+     dist,
+     radDist
+    ] = getClosestPredefinedOrbitIndex(
+     axesOrbit.theta,
+     axesOrbit.phi
+    );
 
     const newIndex =
-     dist < euclEps && radDist < radEps
-      ? (currentIndex + 1) % PREDEFINED_ORBITS.length
+     dist < euclEps &&
+     radDist < radEps
+      ? (currentIndex + 1) %
+       PREDEFINED_ORBITS.length
       : currentIndex;
 
-    const [name, theta, phi] = PREDEFINED_ORBITS[newIndex];
+    const [
+     name,
+     theta,
+     phi
+    ] = PREDEFINED_ORBITS[newIndex];
 
-    Object.assign(modelOrbit, {theta, phi});
+    Object.assign(
+     modelOrbit,
+     {theta, phi}
+    );
 
     modelViewerRef.current.cameraOrbit =
      axesViewerRef.current.cameraOrbit =
@@ -408,21 +740,43 @@ export default function ViewerPanel({
    }
   }
 
-  window.addEventListener('mousedown', onMouseDown);
-  window.addEventListener('mouseup', onMouseUp);
+  window.addEventListener(
+   'mousedown',
+   onMouseDown
+  );
+
+  window.addEventListener(
+   'mouseup',
+   onMouseUp
+  );
 
   return () => {
-   window.removeEventListener('mousedown', onMouseDown);
-   window.removeEventListener('mouseup', onMouseUp);
+   window.removeEventListener(
+    'mousedown',
+    onMouseDown
+   );
+
+   window.removeEventListener(
+    'mouseup',
+    onMouseUp
+   );
   };
  });
 
+ // Measurement pointer handling
  const handlePointerDown = (event: any) => {
   if (!measureEnabled || !loaded) return;
 
-  const e = event.nativeEvent as PointerEvent;
+  const e =
+   event.nativeEvent as PointerEvent;
 
-  if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) {
+  if (
+   !e.isPrimary ||
+   (
+    e.pointerType === 'mouse' &&
+    e.button !== 0
+   )
+  ) {
    pointerStart.current = null;
    return;
   }
@@ -438,38 +792,60 @@ export default function ViewerPanel({
  const handlePointerUp = (event: any) => {
   if (!measureEnabled || !loaded) return;
 
-  const e = event.nativeEvent as PointerEvent;
+  const e =
+   event.nativeEvent as PointerEvent;
+
   const start = pointerStart.current;
+
   pointerStart.current = null;
 
-  if (!start || start.id !== e.pointerId || !e.isPrimary) return;
+  if (
+   !start ||
+   start.id !== e.pointerId ||
+   !e.isPrimary
+  ) {
+   return;
+  }
 
   const movement = Math.hypot(
    e.clientX - start.x,
    e.clientY - start.y
   );
 
-  // Ignore camera dragging and long presses.
-  if (movement > 8 || Date.now() - start.time > 700) return;
+  if (
+   movement > 8 ||
+   Date.now() - start.time > 700
+  ) {
+   return;
+  }
 
   const viewer = modelViewerRef.current;
 
-  if (!viewer || typeof viewer.positionAndNormalFromPoint !== 'function') {
+  if (
+   !viewer ||
+   typeof viewer.positionAndNormalFromPoint !== 'function'
+  ) {
    toastRef.current?.show({
     severity: 'warn',
-    detail: 'Punktmätning stöds inte av denna 3D-visare.',
+    detail:
+     'Punktmätning stöds inte av denna 3D-visare.',
     life: 3000
    });
+
    return;
   }
 
   try {
-   const hit = viewer.positionAndNormalFromPoint(
-    e.clientX,
-    e.clientY
-   );
+   const hit =
+    viewer.positionAndNormalFromPoint(
+     e.clientX,
+     e.clientY
+    );
 
-   if (!hit || !validVector(hit.position)) {
+   if (
+    !hit ||
+    !validVector(hit.position)
+   ) {
     return;
    }
 
@@ -479,36 +855,52 @@ export default function ViewerPanel({
      y: hit.position.y,
      z: hit.position.z
     },
+
     normal: validVector(hit.normal)
      ? {
-        x: hit.normal.x,
-        y: hit.normal.y,
-        z: hit.normal.z
-       }
-     : {x: 0, y: 1, z: 0}
+      x: hit.normal.x,
+      y: hit.normal.y,
+      z: hit.normal.z
+     }
+     : {
+      x: 0,
+      y: 1,
+      z: 0
+     }
    };
 
    setMeasurementPoints(previous => {
-    if (previous.length >= 2) return [point];
+    if (previous.length >= 2) {
+     return [point];
+    }
+
     return [...previous, point];
    });
+
   } catch (error) {
-   console.warn('Could not measure point:', error);
+   console.warn(
+    'Could not measure point:',
+    error
+   );
   }
  };
 
  const pointA = measurementPoints[0];
  const pointB = measurementPoints[1];
 
- const measurement = pointA && pointB ? {
-  distance: distanceBetween(pointA.position, pointB.position),
-  dx: Math.abs(pointB.position.x - pointA.position.x),
-  dy: Math.abs(pointB.position.z - pointA.position.z),
-  dz: Math.abs(pointB.position.y - pointA.position.y)
- } : null;
+ const measurement =
+  pointA && pointB
+   ? {
+    distance: distanceBetween(
+     pointA.position,
+     pointB.position
+    )
+   }
+   : null;
 
  return (
   <div
+   ref={containerRef}
    className={className}
    style={{
     display: 'flex',
@@ -520,7 +912,10 @@ export default function ViewerPanel({
     ...(style ?? {})
    }}
   >
-   <Toast ref={toastRef} position="top-right" />
+   <Toast
+    ref={toastRef}
+    position="top-right"
+   />
 
    <style>
     {`
@@ -544,18 +939,19 @@ export default function ViewerPanel({
     `}
    </style>
 
-   {!loaded && cachedImageHash &&
+   {!loaded && cachedImageHash && (
     <img
      src={cachedImageHash.uri}
      style={{
-      animation: 'pulse 1.5s ease-in-out infinite',
+      animation:
+       'pulse 1.5s ease-in-out infinite',
       position: 'absolute',
       pointerEvents: 'none',
       width: '100%',
       height: '100%'
      }}
     />
-   }
+   )}
 
    <model-viewer
     orientation="0deg -90deg 0deg"
@@ -568,7 +964,9 @@ export default function ViewerPanel({
      width: '100%',
      height: '100%',
      backgroundColor,
-     cursor: measureEnabled ? 'crosshair' : 'grab'
+     cursor: measureEnabled
+      ? 'crosshair'
+      : 'grab'
     }}
     camera-orbit={originalOrbit}
     interaction-prompt={interactionPrompt}
@@ -579,21 +977,70 @@ export default function ViewerPanel({
     ref={modelViewerRef}
     onPointerDown={handlePointerDown}
     onPointerUp={handlePointerUp}
-    onPointerCancel={() => {pointerStart.current = null;}}
+    onPointerCancel={() => {
+     pointerStart.current = null;
+    }}
    >
     <span slot="progress-bar"></span>
 
-    {measureEnabled && measurementPoints.map((point, index) => (
-     <div
-      key={index}
-      slot={`hotspot-measure-${index}`}
-      className="measurement-hotspot"
-      data-position={`${point.position.x}m ${point.position.y}m ${point.position.z}m`}
-      data-normal={`${point.normal.x} ${point.normal.y} ${point.normal.z}`}
-      aria-label={`Mätpunkt ${index + 1}`}
-     />
-    ))}
+    {measureEnabled &&
+     measurementPoints.map(
+      (point, index) => (
+       <div
+        key={index}
+        ref={
+         index === 0
+          ? hotspotARef
+          : hotspotBRef
+        }
+        slot={`hotspot-measure-${index}`}
+        className="measurement-hotspot"
+        data-position={
+         `${point.position.x}m ` +
+         `${point.position.y}m ` +
+         `${point.position.z}m`
+        }
+        data-normal={
+         `${point.normal.x} ` +
+         `${point.normal.y} ` +
+         `${point.normal.z}`
+        }
+        aria-label={
+         `Mätpunkt ${index + 1}`
+        }
+       />
+      )
+     )}
    </model-viewer>
+
+   {/* Red measurement line */}
+   {measureEnabled &&
+    measurementPoints.length === 2 && (
+     <svg
+      aria-hidden="true"
+      style={{
+       position: 'absolute',
+       top: 0,
+       left: 0,
+       width: '100%',
+       height: '100%',
+       zIndex: 15,
+       pointerEvents: 'none',
+       overflow: 'hidden'
+      }}
+     >
+      <line
+       ref={lineRef}
+       x1="0"
+       y1="0"
+       x2="0"
+       y2="0"
+       stroke={MEASURE_LINE_COLOR}
+       strokeWidth={MEASURE_LINE_WIDTH}
+       strokeLinecap="round"
+      />
+     </svg>
+    )}
 
    {state.view.showAxes && (
     <model-viewer
@@ -635,30 +1082,56 @@ export default function ViewerPanel({
       zIndex: 20,
       padding: '10px 14px',
       borderRadius: '7px',
-      backgroundColor: 'rgba(25,25,25,0.90)',
+      backgroundColor:
+       'rgba(25,25,25,0.90)',
       color: '#fff',
       fontSize: '13px',
       lineHeight: '1.7',
-      maxWidth: 'calc(100% - 24px)',
+      maxWidth:
+       'calc(100% - 24px)',
       boxSizing: 'border-box'
      }}
     >
-     <div style={{fontWeight: 600}}>
+     <div
+      style={{
+       fontWeight: 600
+      }}
+     >
       Mätverktyg
      </div>
 
-     {!pointA && <div>Välj första punkten</div>}
-     {pointA && !pointB && <div>Välj andra punkten</div>}
+     {!pointA && (
+      <div>
+       Välj första punkten
+      </div>
+     )}
+
+     {pointA && !pointB && (
+      <div>
+       Välj andra punkten
+      </div>
+     )}
 
      {measurement && (
-       <div style={{fontWeight: 600, marginTop: '5px'}}>
-        Avstånd: {formatDimension(measurement.distance)} mm
-       </div>
+      <div
+       style={{
+        fontWeight: 600,
+        marginTop: '5px'
+       }}
+      >
+       Avstånd: {
+        formatDimension(
+         measurement.distance
+        )
+       } mm
+      </div>
      )}
 
      <button
       type="button"
-      onClick={() => setMeasurementPoints([])}
+      onClick={() =>
+       setMeasurementPoints([])
+      }
       style={{
        marginTop: '8px',
        padding: '6px 10px',
@@ -684,28 +1157,52 @@ export default function ViewerPanel({
       zIndex: 20,
       padding: '10px 14px',
       borderRadius: '7px',
-      backgroundColor: 'rgba(25,25,25,0.88)',
+      backgroundColor:
+       'rgba(25,25,25,0.88)',
       color: '#FFFFFF',
       fontSize: '13px',
       lineHeight: '1.7',
-      boxShadow: '0 2px 8px rgba(0,0,0,0.25)',
+      boxShadow:
+       '0 2px 8px rgba(0,0,0,0.25)',
       pointerEvents: 'none',
-      maxWidth: 'calc(100% - 24px)',
+      maxWidth:
+       'calc(100% - 24px)',
       boxSizing: 'border-box'
      }}
     >
-     <div style={{fontWeight: 600, marginBottom: '4px'}}>
+     <div
+      style={{
+       fontWeight: 600,
+       marginBottom: '4px'
+      }}
+     >
       Modellmått
      </div>
 
      {dimensions ? (
       <>
-       <div>X: {formatDimension(dimensions.x)} mm</div>
-       <div>Y: {formatDimension(dimensions.y)} mm</div>
-       <div>Z: {formatDimension(dimensions.z)} mm</div>
+       <div>
+        X: {
+         formatDimension(dimensions.x)
+        } mm
+       </div>
+
+       <div>
+        Y: {
+         formatDimension(dimensions.y)
+        } mm
+       </div>
+
+       <div>
+        Z: {
+         formatDimension(dimensions.z)
+        } mm
+       </div>
       </>
      ) : (
-      <div>Mått ej tillgängliga</div>
+      <div>
+       Mått ej tillgängliga
+      </div>
      )}
     </div>
    )}
