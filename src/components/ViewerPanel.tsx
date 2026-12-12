@@ -651,14 +651,9 @@ export default function ViewerPanel({
      {pointA && !pointB && <div>Välj andra punkten</div>}
 
      {measurement && (
-      <>
        <div style={{fontWeight: 600, marginTop: '5px'}}>
         Avstånd: {formatDimension(measurement.distance)} mm
        </div>
-       <div>ΔX: {formatDimension(measurement.dx)} mm</div>
-       <div>ΔY: {formatDimension(measurement.dy)} mm</div>
-       <div>ΔZ: {formatDimension(measurement.dz)} mm</div>
-      </>
      )}
 
      <button
