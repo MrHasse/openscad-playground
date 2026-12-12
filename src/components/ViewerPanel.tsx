@@ -36,6 +36,15 @@ const DEFAULT_BACKGROUND = '#606060';
 const BACKGROUND_STORAGE_KEY = 'openscad-playground-viewer-background';
 const BACKGROUND_EVENT = 'openscad-playground-background-change';
 
+const DIMENSIONS_STORAGE_KEY = 'openscad-playground-show-dimensions';
+const DIMENSIONS_EVENT = 'openscad-playground-dimensions-change';
+
+type ModelDimensions = {
+ x: number;
+ y: number;
+ z: number;
+};
+
 function getSavedBackground(): string {
  try {
   const saved = localStorage.getItem(BACKGROUND_STORAGE_KEY);
@@ -48,6 +57,16 @@ function getSavedBackground(): string {
  }
 
  return DEFAULT_BACKGROUND;
+}
+
+function getSavedDimensions(): boolean {
+ try {
+  return localStorage.getItem(DIMENSIONS_STORAGE_KEY) === 'true';
+ } catch (error) {
+  console.warn('Could not read dimensions preference:', error);
+ }
+
+ return false;
 }
 
 function spherePoint(theta: number, phi: number): [number, number, number] {
@@ -123,6 +142,17 @@ export default function ViewerPanel({
 
  const [backgroundColor, setBackgroundColor] = useState(getSavedBackground);
 
+ const [showDimensions, setShowDimensions] = useState(getSavedDimensions);
+
+ const [dimensions, setDimensions] = useState<ModelDimensions | null>(null);
+
+ const modelUri =
+  state.output?.displayFileURL ??
+  state.output?.outFileURL ??
+  '';
+
+ const loaded = loadedUri === modelUri;
+
  // Listen for background changes from SettingsMenu.
  useEffect(() => {
   const handleBackgroundChange = (event: Event) => {
@@ -141,12 +171,68 @@ export default function ViewerPanel({
   };
  }, []);
 
- const modelUri =
-  state.output?.displayFileURL ??
-  state.output?.outFileURL ??
-  '';
+ // Listen for dimensions visibility changes.
+ useEffect(() => {
+  const handleDimensionsChange = (event: Event) => {
+   const customEvent = event as CustomEvent<{visible: boolean}>;
 
- const loaded = loadedUri === modelUri;
+   if (typeof customEvent.detail?.visible === 'boolean') {
+    setShowDimensions(customEvent.detail.visible);
+   }
+  };
+
+  window.addEventListener(DIMENSIONS_EVENT, handleDimensionsChange);
+
+  return () => {
+   window.removeEventListener(DIMENSIONS_EVENT, handleDimensionsChange);
+  };
+ }, []);
+
+ const updateDimensions = useCallback(() => {
+  const viewer = modelViewerRef.current;
+
+  if (!viewer || !viewer.loaded || !viewer.getDimensions) {
+   setDimensions(null);
+   return;
+  }
+
+  try {
+   const result = viewer.getDimensions();
+
+   if (
+    !result ||
+    !Number.isFinite(result.x) ||
+    !Number.isFinite(result.y) ||
+    !Number.isFinite(result.z)
+   ) {
+    setDimensions(null);
+    return;
+   }
+
+   // The existing OpenSCAD GLB exporter writes coordinates
+   // without unit conversion. Numeric values are treated as mm.
+   setDimensions({
+    x: result.x,
+    y: result.y,
+    z: result.z
+   });
+  } catch (error) {
+   console.warn('Could not calculate model dimensions:', error);
+   setDimensions(null);
+  }
+ }, []);
+
+ // Clear old dimensions whenever the model changes.
+ useEffect(() => {
+  setDimensions(null);
+ }, [modelUri]);
+
+ // Update dimensions when enabled for an already loaded model.
+ useEffect(() => {
+  if (showDimensions && loaded) {
+   updateDimensions();
+  }
+ }, [showDimensions, loaded, updateDimensions]);
 
  if (state?.preview) {
   let {hash, uri} = cachedImageHash ?? {};
@@ -170,6 +256,8 @@ export default function ViewerPanel({
 
   if (!modelViewerRef.current) return;
 
+  updateDimensions();
+
   const uri = await modelViewerRef.current.toDataURL('image/png', 0.5);
   const preview = {blurhash: await imageToBlurhash(uri)};
 
@@ -179,7 +267,7 @@ export default function ViewerPanel({
 
   model?.mutate(s => s.preview = preview);
 
- }, [model, modelUri, setLoadedUri, modelViewerRef.current]);
+ }, [model, modelUri, setLoadedUri, updateDimensions, modelViewerRef.current]);
 
  useEffect(() => {
   if (!modelViewerRef.current) return;
@@ -290,6 +378,12 @@ export default function ViewerPanel({
   };
  });
 
+ const formatDimension = (value: number) =>
+  value.toLocaleString('sv-SE', {
+   minimumFractionDigits: 1,
+   maximumFractionDigits: 1
+  });
+
  return (
   <div
    className={className}
@@ -379,6 +473,47 @@ export default function ViewerPanel({
     >
      <span slot="progress-bar"></span>
     </model-viewer>
+   )}
+
+   {showDimensions && loaded && (
+    <div
+     aria-live="polite"
+     style={{
+      position: 'absolute',
+      bottom: '12px',
+      right: '12px',
+      zIndex: 20,
+      padding: '10px 14px',
+      borderRadius: '7px',
+      backgroundColor: 'rgba(25,25,25,0.88)',
+      color: '#FFFFFF',
+      fontSize: '13px',
+      lineHeight: '1.7',
+      boxShadow: '0 2px 8px rgba(0,0,0,0.25)',
+      pointerEvents: 'none',
+      maxWidth: 'calc(100% - 24px)',
+      boxSizing: 'border-box'
+     }}
+    >
+     <div
+      style={{
+       fontWeight: 600,
+       marginBottom: '4px'
+      }}
+     >
+      Modellmått
+     </div>
+
+     {dimensions ? (
+      <>
+       <div>X: {formatDimension(dimensions.x)} mm</div>
+       <div>Y: {formatDimension(dimensions.y)} mm</div>
+       <div>Z: {formatDimension(dimensions.z)} mm</div>
+      </>
+     ) : (
+      <div>Mått ej tillgängliga</div>
+     )}
+    </div>
    )}
   </div>
  );
