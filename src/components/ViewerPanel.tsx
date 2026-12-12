@@ -66,7 +66,6 @@ const MEASURE_EVENT =
 const MEASURE_RESET_EVENT =
  'openscad-playground-measure-reset';
 
-// Measurement line appearance
 const MEASURE_LINE_COLOR = '#FF3333';
 const MEASURE_LINE_WIDTH = 2;
 
@@ -226,6 +225,7 @@ export default function ViewerPanel({
  const hotspotBRef = useRef<HTMLDivElement>(null);
 
  const lineRef = useRef<SVGLineElement>(null);
+ const measurementLabelRef = useRef<HTMLDivElement>(null);
 
  const toastRef = useRef<Toast>(null);
 
@@ -362,7 +362,7 @@ export default function ViewerPanel({
   };
  }, []);
 
- // Update measurement line from the projected hotspots.
+ // Update line and label positions
  const updateMeasurementLine = useCallback(() => {
   const line = lineRef.current;
   const container = containerRef.current;
@@ -413,9 +413,19 @@ export default function ViewerPanel({
   line.setAttribute('x2', String(pointB.x));
   line.setAttribute('y2', String(pointB.y));
 
+  const label = measurementLabelRef.current;
+
+  if (label) {
+   const midX = (pointA.x + pointB.x) / 2;
+   const midY = (pointA.y + pointB.y) / 2;
+
+   label.style.left = `${midX}px`;
+   label.style.top = `${midY}px`;
+  }
+
  }, []);
 
- // Keep the line synchronized with camera movement.
+ // Keep line and label synchronized with camera movement
  useEffect(() => {
   if (
    !measureEnabled ||
@@ -499,7 +509,7 @@ export default function ViewerPanel({
     return;
    }
 
-   // Correct Y/Z axis order for OpenSCAD.
+   // Correct Y/Z axis order for OpenSCAD
    setDimensions({
     x: result.x,
     y: result.z,
@@ -1013,33 +1023,58 @@ export default function ViewerPanel({
      )}
    </model-viewer>
 
-   {/* Red measurement line */}
+   {/* Red measurement line and distance label */}
    {measureEnabled &&
-    measurementPoints.length === 2 && (
-     <svg
-      aria-hidden="true"
-      style={{
-       position: 'absolute',
-       top: 0,
-       left: 0,
-       width: '100%',
-       height: '100%',
-       zIndex: 15,
-       pointerEvents: 'none',
-       overflow: 'hidden'
-      }}
-     >
-      <line
-       ref={lineRef}
-       x1="0"
-       y1="0"
-       x2="0"
-       y2="0"
-       stroke={MEASURE_LINE_COLOR}
-       strokeWidth={MEASURE_LINE_WIDTH}
-       strokeLinecap="round"
-      />
-     </svg>
+    measurementPoints.length === 2 &&
+    measurement && (
+     <>
+      <svg
+       aria-hidden="true"
+       style={{
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        width: '100%',
+        height: '100%',
+        zIndex: 15,
+        pointerEvents: 'none',
+        overflow: 'hidden'
+       }}
+      >
+       <line
+        ref={lineRef}
+        x1="0"
+        y1="0"
+        x2="0"
+        y2="0"
+        stroke={MEASURE_LINE_COLOR}
+        strokeWidth={MEASURE_LINE_WIDTH}
+        strokeLinecap="round"
+       />
+      </svg>
+
+      <div
+       ref={measurementLabelRef}
+       style={{
+        position: 'absolute',
+        left: 0,
+        top: 0,
+        transform: 'translate(-50%, -50%)',
+        zIndex: 16,
+        padding: '4px 8px',
+        borderRadius: '5px',
+        backgroundColor: 'rgba(25,25,25,0.9)',
+        color: '#FFFFFF',
+        fontSize: '13px',
+        fontWeight: 600,
+        whiteSpace: 'nowrap',
+        pointerEvents: 'none',
+        boxShadow: '0 1px 5px rgba(0,0,0,0.3)'
+       }}
+      >
+       {formatDimension(measurement.distance)} mm
+      </div>
+     </>
     )}
 
    {state.view.showAxes && (
@@ -1109,21 +1144,6 @@ export default function ViewerPanel({
      {pointA && !pointB && (
       <div>
        Välj andra punkten
-      </div>
-     )}
-
-     {measurement && (
-      <div
-       style={{
-        fontWeight: 600,
-        marginTop: '5px'
-       }}
-      >
-       Avstånd: {
-        formatDimension(
-         measurement.distance
-        )
-       } mm
       </div>
      )}
 
