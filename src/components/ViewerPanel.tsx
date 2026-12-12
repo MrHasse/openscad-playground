@@ -1157,25 +1157,6 @@ export default function ViewerPanel({
        Välj andra punkten
       </div>
      )}
-
-     <button
-      type="button"
-      onClick={() => {
-       setMeasurementPoints([]);
-       setMeasurementId(id => id + 1);
-      }}
-      style={{
-       marginTop: '8px',
-       padding: '6px 10px',
-       cursor: 'pointer',
-       borderRadius: '5px',
-       border: '1px solid #aaa',
-       backgroundColor: '#fff',
-       color: '#222'
-      }}
-     >
-      Nollställ mätning
-     </button>
     </div>
    )}
 
