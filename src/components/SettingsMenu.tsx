@@ -22,6 +22,9 @@ const DEFAULT_BACKGROUND = '#606060';
 const BACKGROUND_STORAGE_KEY = 'openscad-playground-viewer-background';
 const BACKGROUND_EVENT = 'openscad-playground-background-change';
 
+const DIMENSIONS_STORAGE_KEY = 'openscad-playground-show-dimensions';
+const DIMENSIONS_EVENT = 'openscad-playground-dimensions-change';
+
 function getSavedBackground(): string {
  try {
   const saved = localStorage.getItem(BACKGROUND_STORAGE_KEY);
@@ -34,6 +37,16 @@ function getSavedBackground(): string {
  }
 
  return DEFAULT_BACKGROUND;
+}
+
+function getSavedDimensions(): boolean {
+ try {
+  return localStorage.getItem(DIMENSIONS_STORAGE_KEY) === 'true';
+ } catch (error) {
+  console.warn('Could not read dimensions preference:', error);
+ }
+
+ return false;
 }
 
 export default function SettingsMenu({
@@ -51,6 +64,7 @@ export default function SettingsMenu({
 
  const [backgroundDialogVisible, setBackgroundDialogVisible] = useState(false);
  const [backgroundColor, setBackgroundColor] = useState(getSavedBackground);
+ const [showDimensions, setShowDimensions] = useState(getSavedDimensions);
 
  const changeBackgroundColor = (color: string) => {
   if (!BACKGROUND_COLORS.some(item => item.value === color)) {
@@ -68,6 +82,24 @@ export default function SettingsMenu({
   window.dispatchEvent(
    new CustomEvent(BACKGROUND_EVENT, {
     detail: {color}
+   })
+  );
+ };
+
+ const changeDimensionsVisibility = () => {
+  const newValue = !showDimensions;
+
+  setShowDimensions(newValue);
+
+  try {
+   localStorage.setItem(DIMENSIONS_STORAGE_KEY, String(newValue));
+  } catch (error) {
+   console.warn('Could not save dimensions preference:', error);
+  }
+
+  window.dispatchEvent(
+   new CustomEvent(DIMENSIONS_EVENT, {
+    detail: {visible: newValue}
    })
   );
  };
@@ -112,6 +144,11 @@ export default function SettingsMenu({
        setBackgroundColor(getSavedBackground());
        setBackgroundDialogVisible(true);
       }
+     },
+     {
+      label: showDimensions ? 'Dölj modellmått' : 'Visa modellmått',
+      icon: 'pi pi-arrows-alt',
+      command: changeDimensionsVisibility
      },
      ...(isInStandaloneMode() ? [
       {
