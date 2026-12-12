@@ -251,6 +251,11 @@ export default function ViewerPanel({
  const [measurementPoints, setMeasurementPoints] =
   useState<MeasurementPoint[]>([]);
 
+ // Unique ID for each measurement.
+ // Prevents old hotspot elements from being reused.
+ const [measurementId, setMeasurementId] =
+  useState(0);
+
  const pointerStart = useRef<{
   x: number;
   y: number;
@@ -332,11 +337,13 @@ export default function ViewerPanel({
    ) {
     setMeasureEnabled(customEvent.detail.enabled);
     setMeasurementPoints([]);
+    setMeasurementId(id => id + 1);
    }
   };
 
   const handleMeasureReset = () => {
    setMeasurementPoints([]);
+   setMeasurementId(id => id + 1);
   };
 
   window.addEventListener(
@@ -485,6 +492,7 @@ export default function ViewerPanel({
  }, [
   measureEnabled,
   measurementPoints,
+  measurementId,
   updateMeasurementLine
  ]);
 
@@ -529,6 +537,7 @@ export default function ViewerPanel({
  useEffect(() => {
   setDimensions(null);
   setMeasurementPoints([]);
+  setMeasurementId(id => id + 1);
  }, [modelUri]);
 
  useEffect(() => {
@@ -881,6 +890,8 @@ export default function ViewerPanel({
 
    setMeasurementPoints(previous => {
     if (previous.length >= 2) {
+     // Third click starts a completely new measurement.
+     setMeasurementId(id => id + 1);
      return [point];
     }
 
@@ -997,7 +1008,7 @@ export default function ViewerPanel({
      measurementPoints.map(
       (point, index) => (
        <div
-        key={index}
+        key={`${measurementId}-${index}`}
         ref={
          index === 0
           ? hotspotARef
@@ -1149,9 +1160,10 @@ export default function ViewerPanel({
 
      <button
       type="button"
-      onClick={() =>
-       setMeasurementPoints([])
-      }
+      onClick={() => {
+       setMeasurementPoints([]);
+       setMeasurementId(id => id + 1);
+      }}
       style={{
        marginTop: '8px',
        padding: '6px 10px',
